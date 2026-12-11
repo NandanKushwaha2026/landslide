@@ -285,12 +285,14 @@ def get_all_states_risk():
             })
 
     return jsonify({"success": True, "data": results})
-@app.route('/manifest.json')
-def manifest():
-    return send_from_directory('.', 'manifest.json')
+@app.route('/')
+def home():
+    return send_from_directory('.', 'index.html')
 
-@app.route('/logo.jpeg')
-def logo():
-    return send_from_directory('.', 'logo.jpeg')
+@app.route('/<path:filename>')
+def serve_static_files(filename):
+    if filename in ['index.html', 'login.html', 'register.html', 'style.css', 'script.js', 'manifest.json', 'logo.jpeg', 'logo.jpg']:
+        return send_from_directory('.', filename)
+    return jsonify({"error": "Not found"}), 404
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
