@@ -560,10 +560,41 @@ async function loadForecast() {
     if (userLatitude === null || userLongitude === null) return;
     const box = document.getElementById("forecast");
     try {
-        const res = await fetch(`https://landslide-1-0d4j.onrender.com/api/forecast?lat=${userLatitude}&lon=${userLongitude}`);
-        const data = await res.json();
+        let days = [];
+        try {
+            const res = await fetch(`/api/forecast?lat=${userLatitude}&lon=${userLongitude}`);
+            if (!res.ok) throw new Error("Backend forecast failed");
+            const data = await res.json();
+            if (!data.days) throw new Error("Invalid forecast data");
+            days = data.days;
+        } catch (backendErr) {
+            // Fallback: Direct Open-Meteo 7-Day Forecast
+            const directUrl = `https://api.open-meteo.com/v1/forecast?latitude=${userLatitude}&longitude=${userLongitude}&daily=precipitation_sum,temperature_2m_max&hourly=soil_moisture_0_to_7cm&past_days=3&forecast_days=7&timezone=auto`;
+            const directRes = await fetch(directUrl);
+            const d = await directRes.json();
+
+            const dates = d.daily.time;
+            const rain = d.daily.precipitation_sum.map(r => r || 0);
+            const temp = d.daily.temperature_2m_max;
+            const soilH = d.hourly.soil_moisture_0_to_7cm;
+
+            for (let i = 3; i < dates.length; i++) {
+                const past3 = rain[i - 3] + rain[i - 2] + rain[i - 1];
+                const vals = soilH.slice(i * 24, (i + 1) * 24).filter(v => v !== null);
+                const soil = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0.3;
+                const score = rain[i] + 0.5 * past3 + soil * 30;
+                const risk = score >= 50 ? "High" : score >= 25 ? "Moderate" : "Low";
+                days.push({
+                    date: dates[i],
+                    rain: Number(rain[i].toFixed(1)),
+                    temp: temp[i],
+                    risk: risk
+                });
+            }
+        }
+
         const colors = { High: "#dc2626", Moderate: "#facc15", Low: "#22c55e" };
-        box.innerHTML = data.days.map(d => {
+        box.innerHTML = days.map(d => {
             const day = new Date(d.date).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
             return `<div style="background:${colors[d.risk]};padding:8px;border-radius:8px;min-width:80px;text-align:center;color:#111">
                 <b>${day}</b><br>🌡️ ${d.temp}°C<br>🌧️ ${d.rain} mm<br>${d.risk}</div>`;
