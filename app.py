@@ -1,5 +1,6 @@
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from flask import send_from_directory
 import requests
 import os
 import psycopg2
@@ -284,6 +285,12 @@ def get_all_states_risk():
             })
 
     return jsonify({"success": True, "data": results})
+@app.route('/manifest.json')
+def manifest():
+    return send_from_directory('.', 'manifest.json')
 
+@app.route('/logo.jpeg')
+def logo():
+    return send_from_directory('.', 'logo.jpeg')
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
