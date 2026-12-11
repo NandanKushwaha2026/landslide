@@ -11,30 +11,7 @@ const map = L.map('map', {
     maxBoundsViscosity: 1,
     minZoom: 6
 });
-/*const neStates = [
-  { name: "Assam", lat: 26.2006, lng: 92.9376, risk: "Moderate" },
-  { name: "Meghalaya", lat: 25.4670, lng: 91.3662, risk: "High" },
-  { name: "Arunachal Pradesh", lat: 28.2180, lng: 94.7278, risk: "High" },
-  { name: "Nagaland", lat: 26.1584, lng: 94.5624, risk: "High" },
-  { name: "Manipur", lat: 24.6637, lng: 93.9063, risk: "Moderate" },
-  { name: "Mizoram", lat: 23.1645, lng: 92.9376, risk: "High" },
-  { name: "Tripura", lat: 23.9408, lng: 91.9882, risk: "Low" },
-  { name: "Sikkim", lat: 27.5330, lng: 88.5122, risk: "High" }
-];
 
-\\Map par markers add karna
-nerStates.forEach(state => {
-  const markerColor = state.risk === "High" ? "red" : state.risk === "Moderate" ? "orange" : "green";
-  
-  L.circleMarker([state.lat, state.lng], {
-    radius: 8,
-    fillColor: markerColor,
-    color: "#fff",
-    weight: 2,
-    opacity: 1,
-    fillOpacity: 0.8
- }).addTo(map).bindPopup(`<b>${state.name}</b><br>Risk Level: ${state.risk}`);
-});*/
 //map.fitBounds(nerBounds);
   
       // India states GeoJSON ko fetch karke sirf North East 8 states filter karna
@@ -265,7 +242,6 @@ let marker = L.marker([27.5330, 88.5122])
     .bindPopup("Landslide Monitoring Location");
 
 async function getWeather() {
-
     if (userLatitude === null || userLongitude === null) {
         console.log("Live location not available yet.");
         return;
@@ -274,92 +250,56 @@ async function getWeather() {
     const latitude = userLatitude;
     const longitude = userLongitude;
 
- const url = `https://landslide-1-0d4j.onrender.com/api/weather?lat=${latitude}&lon=${longitude}`;
     try {
-
-        const response = await fetch(url);
-        const data = await response.json();
+        let data;
+        try {
+            const response = await fetch(`/api/weather?lat=${latitude}&lon=${longitude}`);
+            if (!response.ok) throw new Error("Backend weather failed");
+            data = await response.json();
+            if (!data.current) throw new Error("Invalid data");
+        } catch (backendErr) {
+            // Fallback: Direct Open-Meteo API call
+            const directUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m&hourly=precipitation&forecast_days=1`;
+            const directRes = await fetch(directUrl);
+            data = await directRes.json();
+        }
 
         const temperature = data.current.temperature_2m;
         const humidity = data.current.relative_humidity_2m;
+        const rainfall = data.hourly.precipitation.reduce((sum, value) => sum + (value || 0), 0);
 
-        const rainfall = data.hourly.precipitation
-            .reduce((sum, value) => sum + value, 0);
-
-        let riskScore = Math.min(
-            100,
-            Math.round((rainfall * 1.5) + (humidity * 0.4))
-        );
-
+        let riskScore = Math.min(100, Math.round((rainfall * 1.5) + (humidity * 0.4)));
         window.weatherRiskScore = riskScore;
 
-        let weatherRiskLevel;
+        let weatherRiskLevel = riskScore >= 70 ? "HIGH" : riskScore >= 40 ? "MEDIUM" : "LOW";
 
-        if (riskScore >= 70) {
-            weatherRiskLevel = "HIGH";
-        }
-        else if (riskScore >= 40) {
-            weatherRiskLevel = "MEDIUM";
-        }
-        else {
-            weatherRiskLevel = "LOW";
-        }
+        document.getElementById("temperature").textContent = temperature + "°C";
+        document.getElementById("humidity").textContent = humidity + "%";
+        document.getElementById("rainfall").textContent = rainfall.toFixed(1) + " mm";
 
-        document.getElementById("temperature").textContent =
-            temperature + "°C";
-
-        document.getElementById("humidity").textContent =
-            humidity + "%";
-
-        document.getElementById("rainfall").textContent =
-            rainfall.toFixed(1) + " mm";
-
-        const riskElement =
-            document.getElementById("riskLevel");
-
+        const riskElement = document.getElementById("riskLevel");
         if (riskElement) {
-
-            riskElement.textContent =
-                weatherRiskLevel;
-
+            riskElement.textContent = weatherRiskLevel;
             riskElement.className = "";
-
-            if (weatherRiskLevel === "HIGH") {
-                riskElement.classList.add("high-risk");
-            }
-            else if (weatherRiskLevel === "MEDIUM") {
-                riskElement.classList.add("medium-risk");
-            }
-            else {
-                riskElement.classList.add("low-risk");
-            }
+            if (weatherRiskLevel === "HIGH") riskElement.classList.add("high-risk");
+            else if (weatherRiskLevel === "MEDIUM") riskElement.classList.add("medium-risk");
+            else riskElement.classList.add("low-risk");
         }
 
-        console.log("Live Weather Loaded");
-        console.log("Temperature:", temperature);
-        console.log("Humidity:", humidity);
-        console.log("Rainfall:", rainfall);
-        console.log("Risk Score:", riskScore);
-loadForecast();
-saveUserLocation();
-    }
-    catch (error) {
+        const riskScoreEl = document.getElementById("riskScore");
+        if (riskScoreEl) {
+            riskScoreEl.textContent = riskScore + "%";
+        }
 
+        loadForecast();
+        saveUserLocation();
+    } catch (error) {
         console.error("Weather Error:", error);
-
-        document.getElementById("temperature").textContent =
-            "Unable to load";
-
-        document.getElementById("humidity").textContent =
-            "Unable to load";
-
-        document.getElementById("rainfall").textContent =
-            "Unable to load";
+        document.getElementById("temperature").textContent = "Unable to load";
+        document.getElementById("humidity").textContent = "Unable to load";
+        document.getElementById("rainfall").textContent = "Unable to load";
     }
 }
-
-
-
 function triggerWarningSMS() {
 
     const user = localStorage.getItem("user");
