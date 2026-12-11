@@ -304,7 +304,7 @@ def home():
 
 @app.route('/<path:filename>')
 def serve_static_files(filename):
-    if filename in ['index.html', 'login.html', 'register.html', 'style.css', 'script.js', 'manifest.json', 'sw.js', 'logo.jpeg', 'logo.jpg']:
+    if filename in ['index.html', 'login.html', 'register.html', 'style.css', 'script.js', 'manifest.json', 'sw.js', 'logo.png', 'logo.jpg']:
         return send_from_directory('.', filename)
     return jsonify({"error": "Not found"}), 404
 
