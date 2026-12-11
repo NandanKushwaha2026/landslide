@@ -241,34 +241,22 @@ let marker = L.marker([27.5330, 88.5122])
     .addTo(map)
     .bindPopup("Landslide Monitoring Location");
 
-async function getWeather() {
-    if (userLatitude === null || userLongitude === null) {
-        console.log("Live location not available yet.");
-        return;
-    }
+const WEATHER_API_KEY = "2e0ba1ba6bb84fd588e92535261112";
 
-    const latitude = userLatitude;
-    const longitude = userLongitude;
+async function getWeather() {
+    if (userLatitude === null || userLongitude === null) return;
 
     try {
-        let data;
-        try {
-            const response = await fetch(`/api/weather?lat=${latitude}&lon=${longitude}`);
-            if (!response.ok) throw new Error("Backend weather failed");
-            data = await response.json();
-            if (!data.current) throw new Error("Invalid data");
-        } catch (backendErr) {
-            // Fallback: Direct Open-Meteo API call
-            const directUrl = `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current=temperature_2m,relative_humidity_2m&hourly=precipitation&forecast_days=1`;
-            const directRes = await fetch(directUrl);
-            data = await directRes.json();
-        }
+        const url = `https://api.weatherapi.com/v1/forecast.json?key=${WEATHER_API_KEY}&q=${userLatitude},${userLongitude}&days=7&aqi=no&alerts=no`;
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("WeatherAPI failed");
+        const data = await response.json();
 
-        const temperature = data.current.temperature_2m;
-        const humidity = data.current.relative_humidity_2m;
-        const rainfall = data.hourly.precipitation.reduce((sum, value) => sum + (value || 0), 0);
+        const temperature = data.current.temp_c;
+        const humidity = data.current.humidity;
+        const rainfall = data.current.precip_mm;
 
-        let riskScore = Math.min(100, Math.round((rainfall * 1.5) + (humidity * 0.4)));
+        let riskScore = Math.min(100, Math.round((rainfall * 2.5) + (humidity * 0.4)));
         window.weatherRiskScore = riskScore;
 
         let weatherRiskLevel = riskScore >= 70 ? "HIGH" : riskScore >= 40 ? "MEDIUM" : "LOW";
@@ -291,7 +279,8 @@ async function getWeather() {
             riskScoreEl.textContent = riskScore + "%";
         }
 
-        loadForecast();
+        // 7-Day Forecast bhi isi response se turant load ho jayega
+        renderForecastCards(data.forecast.forecastday);
         saveUserLocation();
     } catch (error) {
         console.error("Weather Error:", error);
@@ -299,6 +288,32 @@ async function getWeather() {
         document.getElementById("humidity").textContent = "Unable to load";
         document.getElementById("rainfall").textContent = "Unable to load";
     }
+}
+
+function renderForecastCards(forecastDays) {
+    const box = document.getElementById("forecast");
+    if (!box) return;
+
+    const colors = { High: "#dc2626", Moderate: "#facc15", Low: "#22c55e" };
+    box.style.display = "flex";
+    box.style.gap = "10px";
+    box.style.overflowX = "auto";
+    box.style.justifyContent = "center";
+    box.style.flexWrap = "wrap";
+
+    box.innerHTML = forecastDays.map(item => {
+        const rain = item.day.totalprecip_mm;
+        const temp = item.day.maxtemp_c;
+        const risk = rain >= 40 ? "High" : rain >= 15 ? "Moderate" : "Low";
+        const day = new Date(item.date).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+
+        return `<div style="background:${colors[risk]};padding:10px;border-radius:8px;min-width:95px;text-align:center;color:#111;font-size:13px;">
+            <b>${day}</b><br>🌡️ ${temp}°C<br>🌧️ ${rain} mm<br><b>${risk}</b></div>`;
+    }).join("");
+}
+
+async function loadForecast() {
+    // getWeather() ke andar hi forecast render ho jata hai
 }
 function triggerWarningSMS() {
 
