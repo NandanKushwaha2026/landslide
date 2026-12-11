@@ -3,7 +3,7 @@ from flask_cors import CORS
 from flask import send_from_directory
 import requests
 import os
-import psycopg2
+import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import date
 app = Flask(__name__)
@@ -95,7 +95,20 @@ def forecast():
         })
     return jsonify({"success": True, "days": days})
 def get_db():
-    return psycopg2.connect(os.environ["DATABASE_URL"])
+    conn = sqlite3.connect("users.db")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT,
+            email TEXT UNIQUE,
+            phone TEXT,
+            password_hash TEXT,
+            latitude REAL,
+            longitude REAL,
+            last_alert_date TEXT
+        )
+    """)
+    return conn
 
 @app.route('/api/register', methods=['POST'])
 def register():
