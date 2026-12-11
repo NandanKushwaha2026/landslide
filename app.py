@@ -1,11 +1,11 @@
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 from flask_cors import CORS
-from flask import send_from_directory
 import requests
 import os
 import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import date
+
 app = Flask(__name__)
 CORS(app)  # फ्रंटएंड को बैकएंड से डेटा फ़ेच करने की अनुमति देता है
 
@@ -29,6 +29,7 @@ def calculate_risk(rainfall, soil_moisture=0.5):
         return "Moderate", 55
     else:
         return "Low", 20
+
 @app.route('/api/weather', methods=['GET'])
 def weather():
     lat = request.args.get("lat", type=float)
@@ -52,6 +53,7 @@ def weather():
         return jsonify(res.json())
     except requests.RequestException as e:
         return jsonify({"error": str(e)}), 502
+
 @app.route('/api/forecast', methods=['GET'])
 def forecast():
     lat = request.args.get("lat", type=float)
@@ -94,6 +96,7 @@ def forecast():
             "risk": risk,
         })
     return jsonify({"success": True, "days": days})
+
 def get_db():
     conn = sqlite3.connect("users.db")
     conn.execute("""
@@ -124,12 +127,12 @@ def register():
     try:
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("SELECT id FROM users WHERE email = %s", (email,))
+        cur.execute("SELECT id FROM users WHERE email = ?", (email,))
         if cur.fetchone():
             conn.close()
             return jsonify({"success": False, "error": "Email already registered"}), 409
         cur.execute(
-            "INSERT INTO users (name, email, phone, password_hash) VALUES (%s, %s, %s, %s)",
+            "INSERT INTO users (name, email, phone, password_hash) VALUES (?, ?, ?, ?)",
             (name, email, phone, generate_password_hash(password)),
         )
         conn.commit()
@@ -138,7 +141,6 @@ def register():
     except Exception as e:
         print("Register error:", e)
         return jsonify({"success": False, "error": "Server error"}), 500
-
 
 @app.route('/api/login', methods=['POST'])
 def login():
@@ -149,7 +151,7 @@ def login():
     try:
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("SELECT id, name, password_hash FROM users WHERE email = %s", (email,))
+        cur.execute("SELECT id, name, password_hash FROM users WHERE email = ?", (email,))
         row = cur.fetchone()
         conn.close()
     except Exception as e:
@@ -186,7 +188,6 @@ def get_risk_days(lat, lon):
         out.append({"date": d["daily"]["time"][i], "rain": round(rain[i], 1), "risk": risk})
     return out
 
-
 def send_email(to, subject, html):
     r = requests.post(
         "https://api.brevo.com/v3/smtp/email",
@@ -202,7 +203,6 @@ def send_email(to, subject, html):
     print("Email status:", r.status_code)
     return r.status_code in (200, 201)
 
-
 @app.route('/api/update-location', methods=['POST'])
 def update_location():
     data = request.get_json(silent=True) or {}
@@ -214,14 +214,13 @@ def update_location():
     try:
         conn = get_db()
         cur = conn.cursor()
-        cur.execute("UPDATE users SET latitude = %s, longitude = %s WHERE email = %s", (lat, lon, email))
+        cur.execute("UPDATE users SET latitude = ?, longitude = ? WHERE email = ?", (lat, lon, email))
         conn.commit()
         conn.close()
         return jsonify({"success": True})
     except Exception as e:
         print("Location error:", e)
         return jsonify({"success": False, "error": "Server error"}), 500
-
 
 @app.route('/api/run-alerts', methods=['GET'])
 def run_alerts():
@@ -241,7 +240,7 @@ def run_alerts():
                     "WHERE latitude IS NOT NULL AND longitude IS NOT NULL")
         users = cur.fetchall()
         for uid, name, email, lat, lon, last in users:
-            if last == date.today():
+            if last == str(date.today()):
                 continue
             try:
                 days = get_risk_days(lat, lon)
@@ -253,7 +252,7 @@ def run_alerts():
                 body = "<p>नमस्ते %s,</p><p>आपके इलाके में landslide का <b>High risk</b> अनुमानित है:</p><ul>%s</ul><p>सावधान रहें और सरकारी चेतावनी (मौसम विभाग/आपदा प्रबंधन) ज़रूर देखें।</p>" % (
                     name or "", "".join("<li>%s: बारिश %s mm</li>" % (x["date"], x["rain"]) for x in high))
                 if send_email(email, "Landslide High Risk Alert", body):
-                    cur.execute("UPDATE users SET last_alert_date = %s WHERE id = %s", (date.today(), uid))
+                    cur.execute("UPDATE users SET last_alert_date = ? WHERE id = ?", (str(date.today()), uid))
                     conn.commit()
                     sent += 1
         conn.close()
@@ -261,13 +260,13 @@ def run_alerts():
         print("Alert error:", e)
         return jsonify({"success": False}), 500
     return jsonify({"success": True, "sent": sent})
+
 @app.route('/api/states-risk', methods=['GET'])
 def get_all_states_risk():
     results = []
     
     for state_name, coords in NE_STATES.items():
         try:
-            # रियल-टाइम वेदर डेटा (Open-Meteo API - Free, No Key Required)
             url = f"https://api.open-meteo.com/v1/forecast?latitude={coords['lat']}&longitude={coords['lng']}&current=temperature_2m,relative_humidity_2m,precipitation"
             response = requests.get(url, timeout=5)
             data = response.json()
@@ -298,6 +297,7 @@ def get_all_states_risk():
             })
 
     return jsonify({"success": True, "data": results})
+
 @app.route('/')
 def home():
     return send_from_directory('.', 'index.html')
@@ -307,5 +307,6 @@ def serve_static_files(filename):
     if filename in ['index.html', 'login.html', 'register.html', 'style.css', 'script.js', 'manifest.json', 'logo.jpeg', 'logo.jpg']:
         return send_from_directory('.', filename)
     return jsonify({"error": "Not found"}), 404
+
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
